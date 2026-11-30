@@ -12,42 +12,116 @@ namespace LP1
         private void InstruccionLeer()
         {
             Inc();
-            if (tokenActual != 128) MostrarError("Punto y coma esperado", 555);
+
+            if (tokenActual != 121)
+            {
+                MostrarError("Parentesis de apertura esperado", 553);
+                return;
+            }
+
+            Inc();
+
+            if (tokenActual != 100)
+            {
+                MostrarError("Identificador esperado", 554);
+                return;
+            }
+
+            // Validacion semantica: existencia de la variable.
+            var variable = variablesDeclaradas.Buscar(aux.lexema);
+
+            if (variable == null)
+            {
+                MostrarError("Variable no declarada", 591);
+                return;
+            }
+
+            Inc();
+
+            if (tokenActual != 122)
+            {
+                MostrarError("Parentesis de cierre esperado", 553);
+                return;
+            }
+
+            Inc();
+
+            if (tokenActual != 128)
+            {
+                MostrarError("Punto y coma esperado", 555);
+                return;
+            }
         }
         private void InstruccionImprimir(bool inicio = false)
         {
             if (inicio)
             {
                 Inc();
-                if (tokenActual != 121) MostrarError("Parentesis esperado", 558);
+
+                if (tokenActual != 121)
+                    MostrarError("Parentesis esperado", 558);
                 else
                 {
-                    pilaControl.Push($"{aux.lexema},Imprimir sin cerrar,{aux.linea},{aux.columna}");
+                    pilaControl.Push(
+                        $"{aux.lexema},Imprimir sin cerrar,{aux.linea},{aux.columna}");
+
                     InstruccionImprimir();
                 }
+
+                if (!Continuar) return;
+
                 Inc();
-                if (tokenActual != 128) MostrarError("Punto y coma esperado", 555);
+
+                if (tokenActual != 128)
+                    MostrarError("Punto y coma esperado", 555);
             }
             else
             {
                 while (tokenActual != 122 && Continuar)
                 {
                     Inc();
-                    if (diReservadas.ContainsValue(tokenActual)) MostrarError("Lexema no valido en el contexto actual", 554);
+
+                    if (diReservadas.ContainsValue(tokenActual))
+                    {
+                        MostrarError(
+                            "Lexema no valido en el contexto actual", 554);
+                    }
                     else if (EsTipoVariable(tokenActual))
                     {
+                        // Validacion semantica.
+                        if (tokenActual == 100)
+                        {
+                            var variable = variablesDeclaradas.Buscar(aux.lexema);
+
+                            if (variable == null)
+                            {
+                                MostrarError("Variable no declarada", 591);
+                                return;
+                            }
+                        }
+
                         Inc();
-                        if (tokenActual == 122) { pilaControl.Pop(); return; }//si llega el parentesis de cierre
-                        else if (tokenActual != 127) MostrarError("Lexema no valido en el contexto actual", 554);
+
+                        if (tokenActual == 122)
+                        {
+                            pilaControl.Pop();
+                            return;
+                        }
+                        else if (tokenActual != 127)
+                        {
+                            MostrarError(
+                                "Lexema no valido en el contexto actual", 554);
+                        }
+
                         break;
                     }
                 }
-                if (tokenActual == 122) pilaControl.Pop();//si llega el parentesis de cierre
+
+                if (tokenActual == 122)
+                    pilaControl.Pop();
             }
         }
-
     }
 }
-
 
 

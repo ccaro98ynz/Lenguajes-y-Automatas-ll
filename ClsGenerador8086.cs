@@ -88,24 +88,46 @@ namespace LP1
             if (!Identificador.IsMatch(nombre))
                 throw new InvalidOperationException("Nombre invalido: " + nombre);
         }
-
-        private static string TipoOperando(string valor,
-            Dictionary<string, string> tipos)
+        private static bool EsLiteralBooleano(string valor)
         {
-            if (EsLiteralCadena(valor)) return "str";
+            return string.Equals(
+                valor, "true", StringComparison.OrdinalIgnoreCase)
+                ||
+                string.Equals(
+                valor, "false", StringComparison.OrdinalIgnoreCase);
+        }
+        private static string TipoOperando(
+    string valor,
+    Dictionary<string, string> tipos)
+        {
+            if (EsLiteralCadena(valor))
+                return "str";
+
+            if (EsLiteralBooleano(valor))
+                return "bool";
+
             int numero;
-            if (EsEntero16(valor, out numero)) return "int";
+
+            if (EsEntero16(valor, out numero))
+                return "int";
+
             if (int.TryParse(valor, out numero))
-                throw new NotSupportedException("Fuera de rango de 16 bits: " + valor);
+                throw new NotSupportedException(
+                    "Fuera de rango de 16 bits: " + valor);
+
             decimal numeroDecimal;
-            if (EsLiteralDecimal(valor, out numeroDecimal)) return "dec";
+
+            if (EsLiteralDecimal(valor, out numeroDecimal))
+                return "dec";
+
             string tipo;
+
             if (!tipos.TryGetValue(valor, out tipo))
                 throw new InvalidOperationException(
                     "Variable/temporal no declarado: " + valor);
+
             return tipo;
         }
-
         // Punto fijo: dos cifras decimales en una palabra con signo.
         private static bool EsLiteralDecimal(
      string valor, out decimal numero)
@@ -138,14 +160,29 @@ namespace LP1
 
         private static string OperandoAsm(string valor)
         {
+            if (string.Equals(
+                valor, "true", StringComparison.OrdinalIgnoreCase))
+                return "1";
+
+            if (string.Equals(
+                valor, "false", StringComparison.OrdinalIgnoreCase))
+                return "0";
+
             decimal numero;
-            if (!EsLiteralDecimal(valor, out numero)) return valor;
+
+            if (!EsLiteralDecimal(valor, out numero))
+                return valor;
+
             if (numero < -327.68m || numero > 327.67m ||
                 decimal.Truncate(numero * 100m) != numero * 100m)
-                throw new NotSupportedException("Decimal fuera de rango o precision: " + valor);
-            return ((int)(numero * 100m)).ToString(CultureInfo.InvariantCulture);
-        }
+            {
+                throw new NotSupportedException(
+                    "Decimal fuera de rango o precision: " + valor);
+            }
 
+            return ((int)(numero * 100m))
+                .ToString(CultureInfo.InvariantCulture);
+        }
         private static void CargarNumero(StringBuilder sb, string valor,
             string tipo, bool escalar)
         {
@@ -389,14 +426,16 @@ namespace LP1
             sb.AppendLine("    LOOP " + mostrar);
         }
 
-        private static bool OperandoDisponible(string valor,
-            Dictionary<string, string> tipos)
+        private static bool OperandoDisponible(
+      string valor,
+      Dictionary<string, string> tipos)
         {
-            // Los literales se validan en TipoOperando; solo se difieren
-            // identificadores cuyo tipo aun no se conoce.
-            return !Identificador.IsMatch(valor) || tipos.ContainsKey(valor);
-        }
+            if (EsLiteralBooleano(valor))
+                return true;
 
+            return !Identificador.IsMatch(valor)
+                || tipos.ContainsKey(valor);
+        }
         private static void RegistrarTipo(Dictionary<string, string> tabla,
             string nombre, string tipo)
         {
@@ -492,7 +531,7 @@ namespace LP1
             var tipos = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var literales = new Dictionary<string, string>(StringComparer.Ordinal);
             var declaraciones = new List<string>();
-
+            var lector = new ClsInput8086();
             // 1. Declaraciones del usuario.
             foreach (string linea in codigo)
             {
@@ -528,6 +567,8 @@ namespace LP1
             sb.AppendLine(".MODEL SMALL");
             sb.AppendLine(".STACK 100h");
             sb.AppendLine(".DATA");
+            if (codigo.Any(x => x.StartsWith("READ ", StringComparison.Ordinal)))
+                lector.EmitirDatos(sb);
             foreach (string d in declaraciones) sb.AppendLine("    " + d);
             sb.AppendLine(".CODE");
             contadorEtiqueta = 0;
@@ -714,7 +755,11 @@ namespace LP1
                         throw new InvalidOperationException("IF_FALSE requiere booleano/numerico.");
                     sb.AppendLine("    MOV AX, " + OperandoAsm(condicion));
                     sb.AppendLine("    CMP AX, 0");
-                    sb.AppendLine("    JE " + cond.Groups[2].Value);
+                    // En 8086 los saltos condicionales tienen alcance corto.
+                    string continuar = NuevaEtiqueta("IF_CONT");
+                    sb.AppendLine("    JNE " + continuar);
+                    sb.AppendLine("    JMP " + cond.Groups[2].Value);
+                    sb.AppendLine(continuar + ":");
                     continue;
                 }
                 if (linea.StartsWith("PRINT ", StringComparison.Ordinal))
@@ -727,7 +772,7 @@ namespace LP1
                     else if (tipo == "dec")
                         EmitirPrintDecimal(sb, origen);
                     else if (EsNumerico(tipo))
-                        EmitirPrintNumero(sb, origen);
+                        EmitirPrintNumero(sb, OperandoAsm(origen));
                     else
                         throw new NotSupportedException("PRINT: " + tipo);
 
@@ -735,7 +780,16 @@ namespace LP1
                     continue;
                 }
                 if (linea.StartsWith("READ ", StringComparison.Ordinal))
-                    throw new NotSupportedException("READ aun no implementado.");
+                {
+                    string destino = linea.Substring(5).Trim();
+                    ValidarNombre(destino);
+                    string tipo;
+                    if (!tipos.TryGetValue(destino, out tipo))
+                        throw new InvalidOperationException(
+                            "Variable no declarada en INPUT: " + destino);
+                    lector.EmitirLectura(sb, destino, tipo);
+                    continue;
+                }
 
                 Match b = Binaria.Match(linea);
                 if (b.Success)

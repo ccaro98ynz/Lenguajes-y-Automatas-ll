@@ -28,7 +28,7 @@ namespace LP1
             cronn.Interval = 900;
             cronn.Tick += AnalizarCodigo;
         }
-        private void AnalizarCodigo(object sender, EventArgs e)
+        private async void AnalizarCodigo(object sender, EventArgs e)
         {
             if (!acces) return; // Salida rápida
             try
@@ -74,8 +74,22 @@ namespace LP1
 
                         ClsGenerador8086 generador = new ClsGenerador8086(instruccionesOptimizadas);
                         string codigoAsm = generador.Generar();
-
                         rtxEnsamblador.Text = codigoAsm;
+                        DialogResult respuesta = MessageBox.Show(
+      "El código ensamblador se generó correctamente.\n\n" +
+      "¿Deseas ejecutarlo en Emu8086?",
+      "Compilación exitosa",
+      MessageBoxButtons.YesNo,
+      MessageBoxIcon.Information,
+      MessageBoxDefaultButton.Button2
+  );
+
+                        if (respuesta == DialogResult.Yes)
+                        {
+                            ClsEjecutor8086 ejecutor = new ClsEjecutor8086();
+
+                            await ejecutor.EjecutarAsync(rtxEnsamblador.Text);
+                        }
                     }
                 }
             }
