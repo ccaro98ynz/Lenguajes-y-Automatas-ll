@@ -73,14 +73,7 @@ namespace LP1.Optimizaciones
                 ? 0
                 : (double)eliminadas / originales * 100;
 
-            //MessageBox.Show(
-            //    $"Originales: {originales}\n" +
-            //    $"Optimizadas: {optimizadas}\n" +
-            //    $"Eliminadas: {eliminadas}\n" +
-            //    $"Reducción: {reduccion:F2}%\n" +
-            //    $"Iteraciones: {iteraciones}"
-            //);
-
+            
             return resultado;
         }
         private void SimplificarExpresion(ClsInstruccionIntermedia instruccion)

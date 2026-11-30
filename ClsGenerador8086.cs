@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 namespace LP1
 {
     // Codigo de tres direcciones -> ensamblador emu8086, .NET Framework 4.8.
-    // Soporta int/bool (DW), str (buffer de 256 bytes, terminado en cero),
+    // Soporta int/bool/dec (DW; dec en punto fijo x100), str (buffer de 256 bytes, terminado en cero),
     // concatenacion de strings, PRINT de int/str, etiquetas y saltos.
     public class ClsGenerador8086
     {
@@ -17,7 +17,7 @@ namespace LP1
 
         private const string Operando = "(?:\"(?:\\\\.|[^\"\\\\])*\"|\\S+)";
         private static readonly Regex Declaracion = new Regex(
-            @"^DECL\s+(int|bool|str)\s+([A-Za-z_]\w*)$", RegexOptions.IgnoreCase);
+            @"^DECL\s+(int|bool|str|dec)\s+([A-Za-z_]\w*)$", RegexOptions.IgnoreCase);
         private static readonly Regex Binaria = new Regex(
             "^([A-Za-z_]\\w*)\\s*=\\s*(" + Operando +
             ")\\s+(==|!=|<=|>=|&&|\\|\\||[+*/%<>-])\\s+(" + Operando + ")$");
@@ -97,6 +97,8 @@ namespace LP1
             if (EsEntero16(valor, out numero)) return "int";
             if (int.TryParse(valor, out numero))
                 throw new NotSupportedException("Fuera de rango de 16 bits: " + valor);
+            decimal numeroDecimal;
+            if (EsLiteralDecimal(valor, out numeroDecimal)) return "dec";
             string tipo;
             if (!tipos.TryGetValue(valor, out tipo))
                 throw new InvalidOperationException(
@@ -104,9 +106,96 @@ namespace LP1
             return tipo;
         }
 
+        // Punto fijo: dos cifras decimales en una palabra con signo.
+        private static bool EsLiteralDecimal(
+     string valor, out decimal numero)
+        {
+            numero = 0;
+
+            const string patron =
+                @"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$";
+
+            if (!Regex.IsMatch(valor, patron))
+                return false;
+
+            // Evitar clasificar enteros como decimales.
+            if (!valor.Contains(".") &&
+                !valor.Contains("e") &&
+                !valor.Contains("E"))
+            {
+                return false;
+            }
+
+            return decimal.TryParse(
+                valor,
+                NumberStyles.AllowLeadingSign |
+                NumberStyles.AllowDecimalPoint |
+                NumberStyles.AllowExponent,
+                CultureInfo.InvariantCulture,
+                out numero
+            );
+        }
+
+        private static string OperandoAsm(string valor)
+        {
+            decimal numero;
+            if (!EsLiteralDecimal(valor, out numero)) return valor;
+            if (numero < -327.68m || numero > 327.67m ||
+                decimal.Truncate(numero * 100m) != numero * 100m)
+                throw new NotSupportedException("Decimal fuera de rango o precision: " + valor);
+            return ((int)(numero * 100m)).ToString(CultureInfo.InvariantCulture);
+        }
+
+        private static void CargarNumero(StringBuilder sb, string valor,
+            string tipo, bool escalar)
+        {
+            sb.AppendLine("    MOV AX, " + OperandoAsm(valor));
+            if (escalar && tipo == "int")
+            {
+                sb.AppendLine("    MOV CX, 100");
+                sb.AppendLine("    IMUL CX");
+            }
+        }
+
+        private void EmitirPrintDecimal(StringBuilder sb, string valor)
+        {
+            string positivo = NuevaEtiqueta("DEC_POS");
+            sb.AppendLine("    MOV AX, " + OperandoAsm(valor));
+            sb.AppendLine("    CMP AX, 0");
+            sb.AppendLine("    JGE " + positivo);
+            sb.AppendLine("    PUSH AX");
+            sb.AppendLine("    MOV DL, '-'");
+            sb.AppendLine("    MOV AH, 02h");
+            sb.AppendLine("    INT 21h");
+            sb.AppendLine("    POP AX");
+            sb.AppendLine("    NEG AX");
+            sb.AppendLine(positivo + ":");
+            sb.AppendLine("    XOR DX, DX");
+            sb.AppendLine("    MOV BX, 100");
+            sb.AppendLine("    DIV BX");
+            sb.AppendLine("    PUSH DX");
+            EmitirPrintNumero(sb, "AX");
+            sb.AppendLine("    MOV DL, '.'");
+            sb.AppendLine("    MOV AH, 02h");
+            sb.AppendLine("    INT 21h");
+            sb.AppendLine("    POP AX");
+            sb.AppendLine("    XOR DX, DX");
+            sb.AppendLine("    MOV BX, 10");
+            sb.AppendLine("    DIV BX");
+            sb.AppendLine("    PUSH DX");
+            sb.AppendLine("    MOV DL, AL");
+            sb.AppendLine("    ADD DL, '0'");
+            sb.AppendLine("    MOV AH, 02h");
+            sb.AppendLine("    INT 21h");
+            sb.AppendLine("    POP DX");
+            sb.AppendLine("    ADD DL, '0'");
+            sb.AppendLine("    MOV AH, 02h");
+            sb.AppendLine("    INT 21h");
+        }
+
         private static bool EsNumerico(string tipo)
         {
-            return tipo == "int" || tipo == "bool";
+            return tipo == "int" || tipo == "bool" || tipo == "dec";
         }
 
         private static string TipoOperacion(string operador, string izquierda,
@@ -123,6 +212,8 @@ namespace LP1
                 operador == "==" || operador == "!=" ||
                 operador == ">" || operador == "<" ||
                 operador == ">=" || operador == "<=") return "bool";
+            if ((a == "dec" || b == "dec") && a != "bool" && b != "bool")
+                return "dec";
             if (a != "int" || b != "int")
                 throw new InvalidOperationException(
                     "Aritmetica requiere enteros: " + operador);
@@ -298,10 +389,106 @@ namespace LP1
             sb.AppendLine("    LOOP " + mostrar);
         }
 
+        private static bool OperandoDisponible(string valor,
+            Dictionary<string, string> tipos)
+        {
+            // Los literales se validan en TipoOperando; solo se difieren
+            // identificadores cuyo tipo aun no se conoce.
+            return !Identificador.IsMatch(valor) || tipos.ContainsKey(valor);
+        }
+
+        private static void RegistrarTipo(Dictionary<string, string> tabla,
+            string nombre, string tipo)
+        {
+            string previo;
+            if (tabla.TryGetValue(nombre, out previo) && previo != tipo)
+                throw new InvalidOperationException(
+                    "Tipos incompatibles para " + nombre + ": " + previo + " / " + tipo);
+            tabla[nombre] = tipo;
+        }
+
+        private static Dictionary<string, string> InferirTipos(List<string> codigo,
+            Dictionary<string, string> tipos, Dictionary<string, string> literales)
+        {
+            var retornos = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var pendientes = new List<string>();
+            // Punto fijo: permite llamadas a metodos declarados posteriormente.
+            int anterior;
+            do
+            {
+                anterior = tipos.Count + retornos.Count;
+                pendientes.Clear();
+                string metodo = null;
+                foreach (string linea in codigo)
+                {
+                    if (linea.StartsWith("PROC ", StringComparison.Ordinal))
+                    {
+                        metodo = linea.Substring(5).Trim();
+                        continue;
+                    }
+                    if (linea.StartsWith("ENDPROC ", StringComparison.Ordinal))
+                    {
+                        metodo = null;
+                        continue;
+                    }
+                    Match r = Retorno.Match(linea);
+                    if (r.Success)
+                    {
+                        if (metodo == null || metodo.Equals("MAIN", StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidOperationException("RETURN fuera de metodo auxiliar.");
+                        string valor = r.Groups[1].Value;
+                        AgregarLiteral(valor, literales);
+                        if (!OperandoDisponible(valor, tipos))
+                        { pendientes.Add(linea); continue; }
+                        RegistrarTipo(retornos, metodo, TipoOperando(valor, tipos));
+                        continue;
+                    }
+                    Match llamada = LlamadaConRetorno.Match(linea);
+                    if (llamada.Success)
+                    {
+                        string tipo;
+                        if (!retornos.TryGetValue(llamada.Groups[2].Value, out tipo))
+                        { pendientes.Add(linea); continue; }
+                        string existente;
+                        if (!(tipos.TryGetValue(llamada.Groups[1].Value, out existente) &&
+                            existente == "dec" && tipo == "int"))
+                            RegistrarTipo(tipos, llamada.Groups[1].Value, tipo);
+                        continue;
+                    }
+                    if (linea.StartsWith("PRINT ", StringComparison.Ordinal))
+                    {
+                        AgregarLiteral(linea.Substring(6).Trim(), literales);
+                        continue;
+                    }
+                    Match b = Binaria.Match(linea);
+                    Match a = Asignacion.Match(linea);
+                    if (!b.Success && !a.Success) continue;
+                    string destino = b.Success ? b.Groups[1].Value : a.Groups[1].Value;
+                    string izquierda = b.Success ? b.Groups[2].Value : a.Groups[2].Value;
+                    AgregarLiteral(izquierda, literales);
+                    if (b.Success) AgregarLiteral(b.Groups[4].Value, literales);
+                    if (!Regex.IsMatch(destino, @"^t\d+$", RegexOptions.IgnoreCase))
+                        continue;
+                    if (!OperandoDisponible(izquierda, tipos) ||
+                        (b.Success && !OperandoDisponible(b.Groups[4].Value, tipos)))
+                    { pendientes.Add(linea); continue; }
+                    string inferido = b.Success
+                        ? TipoOperacion(b.Groups[3].Value, izquierda, b.Groups[4].Value, tipos)
+                        : TipoOperando(izquierda, tipos);
+                    RegistrarTipo(tipos, destino, inferido);
+                }
+            } while (pendientes.Count > 0 && tipos.Count + retornos.Count > anterior);
+
+            if (pendientes.Count > 0)
+                throw new InvalidOperationException("No se pudieron resolver tipos: " +
+                    string.Join("; ", pendientes));
+            return retornos;
+        }
+
         // Recibe codigo intermedio ya optimizado. Esta clase solo genera ensamblador.
         public string Generar()
         {
-            List<string> codigo = new List<string>(entrada);
+            List<string> codigo = entrada.Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
             var tipos = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var literales = new Dictionary<string, string>(StringComparer.Ordinal);
             var declaraciones = new List<string>();
@@ -318,72 +505,13 @@ namespace LP1
                 tipos.Add(nombre, tipo);
             }
 
-            // 2. Tipado de los temporales; los temporales pueden ser str.
-            foreach (string linea in codigo)
-            {
-                Match llamada = LlamadaConRetorno.Match(linea);
-
-                if (llamada.Success)
-                {
-                    string destinoLlamada = llamada.Groups[1].Value;
-
-                    string tipoExistente;
-
-                    if (tipos.TryGetValue(destinoLlamada, out tipoExistente)
-                        && tipoExistente != "int")
-                    {
-                        throw new InvalidOperationException(
-                            "Destino incompatible con retorno entero: " +
-                            destinoLlamada
-                        );
-                    }
-
-                    tipos[destinoLlamada] = "int";
-
-                    continue;
-                }
-                Match b = Binaria.Match(linea);
-                Match a = Asignacion.Match(linea);
-                string destino = b.Success ? b.Groups[1].Value :
-                    a.Success ? a.Groups[1].Value : null;
-                if (destino == null) continue;
-                if (b.Success)
-                {
-                    AgregarLiteral(b.Groups[2].Value, literales);
-                    AgregarLiteral(b.Groups[4].Value, literales);
-                }
-                else AgregarLiteral(a.Groups[2].Value, literales);
-
-                if (!Regex.IsMatch(destino, @"^t\d+$", RegexOptions.IgnoreCase))
-                    continue;
-                string inferido = b.Success
-                    ? TipoOperacion(b.Groups[3].Value, b.Groups[2].Value,
-                        b.Groups[4].Value, tipos)
-                    : TipoOperando(a.Groups[2].Value, tipos);
-                string previo;
-                if (tipos.TryGetValue(destino, out previo) && previo != inferido)
-                    throw new InvalidOperationException("Temporal con tipos diferentes: " + destino);
-                tipos[destino] = inferido;
-            }
-
-            // 3. Registrar literales de PRINT ANTES de emitir .DATA.
-            // Usamos la misma funcion que registra literales de asignaciones
-            // y concatenaciones para evitar etiquetas duplicadas.
-            foreach (string instruccion in codigo)
-            {
-                string linea = instruccion.Trim();
-                if (!linea.StartsWith("PRINT ", StringComparison.Ordinal))
-                    continue;
-
-                string argumento = linea.Substring(6).Trim();
-                if (EsLiteralCadena(argumento))
-                    AgregarLiteral(argumento, literales);
-            }
+            // 2. Resolver tipos de temporales y retornos antes de emitir .DATA.
+            var tiposRetorno = InferirTipos(codigo, tipos, literales);
 
             foreach (KeyValuePair<string, string> t in tipos)
             {
                 if (t.Value == "str") declaraciones.Add(t.Key + " DB 256 DUP(0)");
-                else if (t.Value == "int" || t.Value == "bool")
+                else if (EsNumerico(t.Value))
                     declaraciones.Add(t.Key + " DW 0");
                 else throw new NotSupportedException("Tipo aun no implementado: " + t.Value);
             }
@@ -504,14 +632,14 @@ namespace LP1
 
                     string tipo = TipoOperando(valor, tipos);
 
-                    if (tipo != "int")
-                        throw new NotSupportedException(
-                            "Por ahora solo se admiten retornos enteros."
-                        );
+                    if (tipo == "str")
+                        sb.AppendLine("    LEA AX, " + DireccionCadena(valor, tipos, literales));
+                    else if (EsNumerico(tipo))
+                        sb.AppendLine("    MOV AX, " + OperandoAsm(valor));
+                    else
+                        throw new NotSupportedException("Retorno no admitido: " + tipo);
 
-                    sb.AppendLine("    MOV AX, " + valor);
-
-                    // RET se genera al procesar ENDPROC.
+                    sb.AppendLine("    RET");
                     continue;
                 }
 
@@ -524,10 +652,29 @@ namespace LP1
                     string metodo = llamada.Groups[2].Value;
 
                     ValidarNombre(metodo);
-                    VerificarDestino(destino, "int", tipos);
+                    string tipoRetorno;
+                    if (!tiposRetorno.TryGetValue(metodo, out tipoRetorno))
+                        throw new InvalidOperationException("Retorno desconocido: " + metodo);
+                    bool ampliarRetorno = tipos[destino] == "dec" && tipoRetorno == "int";
+                    if (!ampliarRetorno) VerificarDestino(destino, tipoRetorno, tipos);
 
                     sb.AppendLine("    CALL " + metodo);
-                    sb.AppendLine("    MOV " + destino + ", AX");
+                    if (tipoRetorno == "str")
+                    {
+                        // AX contiene el desplazamiento de la cadena dentro de DS.
+                        sb.AppendLine("    MOV SI, AX");
+                        sb.AppendLine("    LEA DI, " + destino);
+                        sb.AppendLine("    MOV CX, 255");
+                        EmitirFragmentoCadena(sb);
+                        sb.AppendLine("    MOV BYTE PTR [DI], 0");
+                    }
+                    else if (EsNumerico(tipoRetorno))
+                    {
+                        if (ampliarRetorno) { sb.AppendLine("    MOV CX, 100"); sb.AppendLine("    IMUL CX"); }
+                        sb.AppendLine("    MOV " + destino + ", AX");
+                    }
+                    else
+                        throw new NotSupportedException("Retorno no admitido: " + tipoRetorno);
 
                     continue;
                 }
@@ -565,7 +712,7 @@ namespace LP1
                     string condicion = cond.Groups[1].Value;
                     if (!EsNumerico(TipoOperando(condicion, tipos)))
                         throw new InvalidOperationException("IF_FALSE requiere booleano/numerico.");
-                    sb.AppendLine("    MOV AX, " + condicion);
+                    sb.AppendLine("    MOV AX, " + OperandoAsm(condicion));
                     sb.AppendLine("    CMP AX, 0");
                     sb.AppendLine("    JE " + cond.Groups[2].Value);
                     continue;
@@ -577,6 +724,8 @@ namespace LP1
 
                     if (tipo == "str")
                         EmitirPrintCadena(sb, origen, tipos, literales);
+                    else if (tipo == "dec")
+                        EmitirPrintDecimal(sb, origen);
                     else if (EsNumerico(tipo))
                         EmitirPrintNumero(sb, origen);
                     else
@@ -602,14 +751,28 @@ namespace LP1
                         EmitirConcatenacion(sb, destino, izq, der, tipos, literales);
                         continue;
                     }
-                    sb.AppendLine("    MOV AX, " + izq);
-                    sb.AppendLine("    MOV BX, " + der);
+                    string tipoIzq = TipoOperando(izq, tipos);
+                    string tipoDer = TipoOperando(der, tipos);
+                    bool decimalOp = tipoIzq == "dec" || tipoDer == "dec";
+                    if (decimalOp && (tipoIzq == "bool" || tipoDer == "bool"))
+                        throw new NotSupportedException("Operacion dec/bool no admitida.");
+                    CargarNumero(sb, izq, tipoIzq, decimalOp && op != "&&" && op != "||");
+                    sb.AppendLine("    PUSH AX");
+                    CargarNumero(sb, der, tipoDer, decimalOp && op != "&&" && op != "||");
+                    sb.AppendLine("    MOV BX, AX");
+                    sb.AppendLine("    POP AX");
                     switch (op)
                     {
                         case "+": sb.AppendLine("    ADD AX, BX"); break;
                         case "-": sb.AppendLine("    SUB AX, BX"); break;
-                        case "*": sb.AppendLine("    IMUL BX"); break;
-                        case "/": sb.AppendLine("    CWD"); sb.AppendLine("    IDIV BX"); break;
+                        case "*":
+                            sb.AppendLine("    IMUL BX");
+                            if (decimalOp) { sb.AppendLine("    MOV CX, 100"); sb.AppendLine("    IDIV CX"); }
+                            break;
+                        case "/":
+                            if (decimalOp) { sb.AppendLine("    MOV CX, 100"); sb.AppendLine("    IMUL CX"); }
+                            else sb.AppendLine("    CWD");
+                            sb.AppendLine("    IDIV BX"); break;
                         case "%": sb.AppendLine("    CWD"); sb.AppendLine("    IDIV BX"); sb.AppendLine("    MOV AX, DX"); break;
                         case "&&":
                             sb.AppendLine("    CMP AX, 0");
@@ -665,9 +828,11 @@ namespace LP1
                         throw new InvalidOperationException("Destino no declarado: " + destino);
                     if (tipoDestino == "str" && tipoOrigen == "str")
                         EmitirCopiaCadena(sb, destino, origen, tipos, literales);
-                    else if (EsNumerico(tipoDestino) && EsNumerico(tipoOrigen))
+                    else if (EsNumerico(tipoDestino) && EsNumerico(tipoOrigen) &&
+                        (tipoDestino == tipoOrigen || (tipoDestino == "dec" && tipoOrigen == "int") ||
+                         (tipoDestino != "dec" && tipoOrigen != "dec")))
                     {
-                        sb.AppendLine("    MOV AX, " + origen);
+                        CargarNumero(sb, origen, tipoOrigen, tipoDestino == "dec");
                         sb.AppendLine("    MOV " + destino + ", AX");
                     }
                     else throw new InvalidOperationException(

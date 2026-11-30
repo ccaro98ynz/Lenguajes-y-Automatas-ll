@@ -208,6 +208,10 @@ namespace LP1
                         break;
                 }
             }
+            if(!existeMain)
+            {
+                MostrarError("La función principal 'main' no está definida", 595);
+            }
             if (pilaControl.Count > 0)
             {
                 foreach (var error in pilaControl)
@@ -232,14 +236,7 @@ namespace LP1
 
             // Cursor local: no alteramos indice durante el cálculo.
             int cursor = indice;
-            MessageBox.Show(
-    $"Indice: {indice}\n" +
-    $"Cursor: {cursor}\n" +
-    $"Token actual: {tokenActual}\n" +
-    $"Token del cursor: {li_tokens[cursor].token}\n" +
-    $"Lexema: {li_tokens[cursor].lexema}\n" +
-    $"Tipo esperado: {tipoEsperado}"
-);
+           
             bool esperaOperando = true;
 
             while (cursor < li_tokens.Count &&
