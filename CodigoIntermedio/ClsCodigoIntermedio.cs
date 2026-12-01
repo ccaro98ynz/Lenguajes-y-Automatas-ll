@@ -10,70 +10,58 @@ namespace LP1
     {
         private readonly List<string> postfijo;
         private readonly List<string> instrucciones;
+        private readonly ClsGestorAmbitos gestorAmbitos =
+    new ClsGestorAmbitos();
 
         private int contadorTemporal;
         private string metodoActual = null;
         private bool ProcesarMetodo(List<string> tokens)
         {
             string primero = tokens[0];
-            if (primero == "FUNC")
+
+            // Inicio de metodo auxiliar.
+            if (primero == "FUNC" ||
+                primero == "fn" ||
+                primero == "F")
             {
-                if (tokens.Count != 3)
+                int posicionNombre = primero == "FUNC" ? 2 : 1;
+
+                if (tokens.Count <= posicionNombre ||
+                    (primero == "FUNC" && tokens.Count != 3))
+                {
                     throw new InvalidOperationException(
-                        "Declaracion de funcion invalida."
-                    );
+                        "Declaracion de metodo invalida.");
+                }
 
                 if (metodoActual != null)
-                    throw new InvalidOperationException(
-                        "No se permiten metodos anidados."
-                    );
-
-                metodoActual = tokens[2];
-
-                Emitir("PROC " + metodoActual);
-
-                return true;
-            }
-
-            if (primero == "ENDFUNC")
-            {
-                if (metodoActual == null)
-                    throw new InvalidOperationException(
-                        "No existe una funcion abierta."
-                    );
-
-                Emitir("ENDPROC " + metodoActual);
-
-                metodoActual = null;
-
-                return true;
-            }
-            // Inicio de un metodo auxiliar.
-            if (primero == "fn" || primero == "F")
-            {
-                if (tokens.Count < 2)
-                    throw new InvalidOperationException(
-                        "Metodo sin identificador.");
-
-                if (metodoActual != null)
+                {
                     throw new InvalidOperationException(
                         "No se permiten metodos anidados.");
+                }
 
-                metodoActual = tokens[1];
+                metodoActual = tokens[posicionNombre];
+
+                gestorAmbitos.EntrarAmbito(metodoActual);
 
                 Emitir("PROC " + metodoActual);
 
                 return true;
             }
 
-            // Finalizacion de un metodo auxiliar.
-            if (primero == "end" || primero == "Finally")
+            // Finalizacion de metodo auxiliar.
+            if (primero == "ENDFUNC" ||
+                primero == "end" ||
+                primero == "Finally")
             {
                 if (metodoActual == null)
+                {
                     throw new InvalidOperationException(
                         "No existe un metodo abierto.");
+                }
 
                 Emitir("ENDPROC " + metodoActual);
+
+                gestorAmbitos.SalirAmbito();
 
                 metodoActual = null;
 
@@ -81,6 +69,21 @@ namespace LP1
             }
 
             return false;
+        }
+        private string ResolverOperando(string token)
+        {
+            // Valores booleanos.
+            if (token == "true" || token == "false")
+                return token;
+
+            // Identificadores.
+            if (Regex.IsMatch(token, @"^[a-zA-Z_][a-zA-Z0-9_]*$"))
+            {
+                return gestorAmbitos.ResolverVariable(token);
+            }
+
+            // Literales numericos y cadenas.
+            return token;
         }
         private bool ProcesarRetorno(List<string> tokens)
         {
@@ -113,20 +116,36 @@ namespace LP1
             string instruccion = tokens[0];
 
             if (tokens.Count < 2)
+            {
                 throw new InvalidOperationException(
                     "La instruccion " + instruccion +
                     " necesita un argumento.");
+            }
 
             List<string> argumentos =
                 tokens.GetRange(1, tokens.Count - 1);
 
             if (instruccion == "show")
             {
+                for (int i = 0; i < argumentos.Count; i++)
+                {
+                    argumentos[i] = ResolverOperando(argumentos[i]);
+                }
+
                 Emitir("PRINT " + string.Join(" ", argumentos));
             }
             else if (instruccion == "input")
             {
-                Emitir("READ " + string.Join(" ", argumentos));
+                if (argumentos.Count != 1)
+                {
+                    throw new InvalidOperationException(
+                        "Input requiere una variable.");
+                }
+
+                string variable =
+                    gestorAmbitos.ResolverVariable(argumentos[0]);
+
+                Emitir("READ " + variable);
             }
         }
         public ClsCodigoIntermedio(List<string> entrada)
@@ -254,7 +273,8 @@ namespace LP1
                 }
                 if (!EsOperador(token))
                 {
-                    pila.Push(token);
+
+                    pila.Push(ResolverOperando(token));
                     continue;
                 }
 
@@ -335,6 +355,9 @@ namespace LP1
             instrucciones.Clear();
             contadorTemporal = 0;
             metodoActual = null;
+
+            gestorAmbitos.Limpiar();
+
             foreach (string linea in postfijo)
             {
                 if (string.IsNullOrWhiteSpace(linea))
@@ -347,24 +370,39 @@ namespace LP1
 
                 string primero = tokens[0];
 
-                // Inicio y fin del metodo principal.
+                // Inicio del metodo principal.
                 if (primero == "mainF")
                 {
+                    if (metodoActual != null)
+                    {
+                        throw new InvalidOperationException(
+                            "Existe un metodo abierto.");
+                    }
+
+                    gestorAmbitos.EntrarAmbito("MAIN");
+
                     Emitir("PROC MAIN");
                     continue;
                 }
 
+                // Fin del metodo principal.
                 if (primero == "mainFin")
                 {
                     Emitir("ENDPROC MAIN");
+
+                    gestorAmbitos.SalirAmbito();
+
                     continue;
                 }
 
                 // Metodos auxiliares.
                 if (ProcesarMetodo(tokens))
                     continue;
+
+                // Retornos.
                 if (ProcesarRetorno(tokens))
                     continue;
+
                 // Condicional.
                 if (EsEtiqueta(primero, "if"))
                 {
@@ -374,7 +412,8 @@ namespace LP1
 
                 if (EsEtiqueta(primero, "finif"))
                 {
-                    string numero = ObtenerNumero(primero, "finif");
+                    string numero =
+                        ObtenerNumero(primero, "finif");
 
                     Emitir("GOTO finelse" + numero);
                     continue;
@@ -392,7 +431,7 @@ namespace LP1
                     continue;
                 }
 
-                // Ciclos.
+                // Ciclo while.
                 if (EsEtiqueta(primero, "while"))
                 {
                     ProcesarCondicion(tokens, primero, true);
@@ -406,16 +445,17 @@ namespace LP1
 
                     Emitir("GOTO while" + numero);
                     Emitir("LABEL " + primero);
+
                     continue;
                 }
-                // Inicio del ciclo for.
+
+                // Ciclo for.
                 if (EsEtiqueta(primero, "for"))
                 {
                     ProcesarCondicion(tokens, primero, true);
                     continue;
                 }
 
-                // Finalizacion del ciclo for.
                 if (EsEtiqueta(primero, "finfor"))
                 {
                     string numero =
@@ -426,17 +466,25 @@ namespace LP1
 
                     continue;
                 }
-                // Declaraciones.
+
+                // Declaraciones de variables.
                 if (primero == "int" ||
                     primero == "str" ||
                     primero == "dec" ||
                     primero == "bool")
                 {
                     if (tokens.Count < 2)
+                    {
                         throw new InvalidOperationException(
                             "Declaracion sin identificador.");
+                    }
 
-                    Emitir("DECL " + primero + " " + tokens[1]);
+                    string nombreOriginal = tokens[1];
+
+                    string nombreInterno =
+                        gestorAmbitos.RegistrarVariable(nombreOriginal);
+
+                    Emitir("DECL " + primero + " " + nombreInterno);
 
                     if (tokens.Count > 2)
                     {
@@ -447,14 +495,15 @@ namespace LP1
                     continue;
                 }
 
-                // Asignaciones y expresiones normales.
-                if (tokens[0] == "show" || tokens[0] == "input")
+                // Entrada y salida.
+                if (primero == "show" || primero == "input")
                 {
                     ProcesarEntradaSalida(tokens);
                     continue;
                 }
-                    ResolverExpresion(tokens);
-                
+
+                // Asignaciones y expresiones normales.
+                ResolverExpresion(tokens);
             }
         }
     }

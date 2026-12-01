@@ -70,6 +70,7 @@
     <Compile Include="ClsGenerador8086.cs" />
     <Compile Include="ClsInput8086.cs" />
     <Compile Include="ClsLexico.cs" />
+    <Compile Include="CodigoIntermedio\ClsGestorAmbitos.cs" />
     <Compile Include="Optimizaciones\ClsOptimizador.CodigoInalcanzable.cs" />
     <Compile Include="Optimizaciones\ClsOptimizador.cs" />
     <Compile Include="ClsPrincipal.cs" />
