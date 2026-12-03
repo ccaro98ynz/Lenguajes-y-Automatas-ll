@@ -1,0 +1,35 @@
+﻿mainF()
+
+int numero;
+int factorial = 1;
+int contador = 1;
+
+show("FACTORIAL DE UN NUMERO");
+show("Ingrese un numero entre 0 y 7");
+
+input(numero);
+
+if(numero < 0)
+{
+    show("Numero invalido");
+}
+else
+{
+    if(numero > 7)
+    {
+        show("Numero demasiado grande");
+    }
+    else
+    {
+        while(contador <= numero)
+        {
+            factorial = factorial * contador;
+            contador = contador + 1;
+        }
+
+        show("El factorial es:");
+        show(factorial);
+    }
+}
+
+mainFin

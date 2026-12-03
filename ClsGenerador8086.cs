@@ -376,20 +376,32 @@ namespace LP1
             Dictionary<string, string> literales)
         {
             string fuente = DireccionCadena(origen, tipos, literales);
-            string bucle = NuevaEtiqueta("PRINT");
-            string fin = bucle + "_FIN";
-            sb.AppendLine("    LEA SI, " + fuente);
-            sb.AppendLine(bucle + ":");
-            sb.AppendLine("    MOV DL, [SI]");
-            sb.AppendLine("    OR DL, DL");
-            sb.AppendLine("    JZ " + fin);
-            sb.AppendLine("    PUSH SI");
-            sb.AppendLine("    MOV AH, 02h");
+
+            sb.AppendLine("    LEA DX, " + fuente);
+
+            if (EsLiteralCadena(origen))
+            {
+                sb.AppendLine("    MOV CX, " + ContenidoLiteral(origen).Length);
+            }
+            else
+            {
+                string bucle = NuevaEtiqueta("STR_LEN");
+                string fin = bucle + "_FIN";
+
+                sb.AppendLine("    MOV SI, DX");
+                sb.AppendLine("    XOR CX, CX");
+                sb.AppendLine(bucle + ":");
+                sb.AppendLine("    CMP BYTE PTR [SI], 0");
+                sb.AppendLine("    JE " + fin);
+                sb.AppendLine("    INC SI");
+                sb.AppendLine("    INC CX");
+                sb.AppendLine("    JMP " + bucle);
+                sb.AppendLine(fin + ":");
+            }
+
+            sb.AppendLine("    MOV BX, 1");
+            sb.AppendLine("    MOV AH, 40h");
             sb.AppendLine("    INT 21h");
-            sb.AppendLine("    POP SI");
-            sb.AppendLine("    INC SI");
-            sb.AppendLine("    JMP " + bucle);
-            sb.AppendLine(fin + ":");
         }
 
         private void EmitirPrintNumero(StringBuilder sb, string valor)
@@ -557,12 +569,26 @@ namespace LP1
             foreach (KeyValuePair<string, string> literal in literales)
             {
                 string texto = ContenidoLiteral(literal.Key);
-                string bytes = string.Join(", ", texto.Select(c =>
-                    ((int)c).ToString(CultureInfo.InvariantCulture)));
-                declaraciones.Add(literal.Value + " DB " +
-                    (bytes.Length > 0 ? bytes + ", " : "") + "0");
-            }
 
+                if (texto.Length == 0)
+                {
+                    declaraciones.Add(literal.Value + " DB 0");
+                }
+                else if (texto.All(c => c >= 32 && c <= 126 && c != '"'))
+                {
+                    declaraciones.Add(
+                        literal.Value + " DB \"" + texto + "\", 0");
+                }
+                else
+                {
+                    // Respaldo para caracteres especiales.
+                    string bytes = string.Join(", ", texto.Select(c =>
+                        ((int)c).ToString(CultureInfo.InvariantCulture)));
+
+                    declaraciones.Add(
+                        literal.Value + " DB " + bytes + ", 0");
+                }
+            }
             var sb = new StringBuilder();
             sb.AppendLine(".MODEL SMALL");
             sb.AppendLine(".STACK 100h");

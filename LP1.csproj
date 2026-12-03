@@ -149,10 +149,11 @@
   </ItemGroup>
   <ItemGroup>
     <Content Include="AFD %281%29.png" />
-    <Content Include="Ejemplo2.txt">
-      <SubType>Form</SubType>
-    </Content>
-    <Content Include="Example.txt" />
+    <Content Include="EJEMPLOS\Celsius_Farenheit.txt" />
+    <Content Include="EJEMPLOS\Descuentos.txt" />
+    <Content Include="EJEMPLOS\Example.txt" />
+    <Content Include="EJEMPLOS\Factorial.txt" />
+    <Content Include="EJEMPLOS\NumeroSecreto.txt" />
     <Content Include="Pares.txt" />
     <Content Include="ValidacionMetodos.txt" />
   </ItemGroup>

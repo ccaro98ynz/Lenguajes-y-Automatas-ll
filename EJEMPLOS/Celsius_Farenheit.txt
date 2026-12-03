@@ -1,0 +1,42 @@
+﻿int CelsiusFahrenheit()
+int celsius;
+input(celsius);
+return (celsius * 9 / 5) + 32;
+
+int FahrenheitCelsius()
+int fahrenheit;
+input(fahrenheit);
+return (fahrenheit - 32) * 5 / 9;
+
+mainF()
+
+int opcion;
+int resultado = 0;
+
+show("CONVERSOR DE TEMPERATURAS");
+show("1. Celsius a Fahrenheit");
+show("2. Fahrenheit a Celsius");
+
+input(opcion);
+
+if(opcion == 1)
+{
+    show("Ingrese los grados Celsius");
+    resultado = CelsiusFahrenheit();
+    show(resultado);
+}
+else
+{
+    if(opcion == 2)
+    {
+        show("Ingrese los grados Fahrenheit");
+        resultado = FahrenheitCelsius();
+        show(resultado);
+    }
+    else
+    {
+        show("Opcion invalida");
+    }
+}
+
+mainFin
