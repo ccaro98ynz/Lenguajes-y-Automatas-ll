@@ -1,0 +1,19 @@
+﻿mainF()
+
+int numero;
+int contador = 1;
+int resultado = 0;
+
+show("TABLAS DE MULTIPLICAR");
+show("Ingrese un numero:");
+
+input(numero);
+
+while(contador <= 10)
+{
+    resultado = numero * contador;
+    show(resultado);
+    contador = contador + 1;
+}
+
+mainFin
